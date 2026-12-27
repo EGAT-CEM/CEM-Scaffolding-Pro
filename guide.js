@@ -1,7 +1,7 @@
 /* Help: topics, step-by-step tours that point at the real controls, and one line for every input field. Mascot: Nong ENGY. */
 'use strict';
 const GUIDE = A => {
-  const { $, esc } = A, IMG = n => `engy/${n}.webp`;
+  const { $, esc } = A, IMG = n => ENGY[n];
   // one step: [target selector or '', title, text, what to open first]
   // open first: v:<view>  r:<result tab>  d:<input group>  o display options  e free editing  s save menu  c view menu
   const T = [
