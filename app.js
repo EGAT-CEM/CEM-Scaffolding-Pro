@@ -159,12 +159,12 @@ const edit = (k, v) => { const n = { ...cfg, [k]: v };
 const shown = x => !x[4] || (typeof x[4] === 'function' ? x[4](cfg) : x[4].includes(cfg.type)), UN = {}; for (const [, a] of FIELDS) for (const [k, , u, t] of a) if (Array.isArray(t) && UK[u]) UN[k] = UK[u][0];
 function drawInputs() {
   const open = [...document.querySelectorAll('#in details')].map(d => d.open);
-  $('in').innerHTML = FIELDS.map(([g, a], i) => !a.some(shown) ? '<details hidden></details>' : `<details ${(open.length ? open[i] : i < 3) ? 'open' : ''}><summary>${g}</summary>` + a.filter(shown).map(([k, l, u, t]) => {
-    if (t === 'decks') return `<div>${l}</div><div class="chips" id="decks"></div>`;
+  $('in').innerHTML = FIELDS.map(([g, a], i) => !a.some(shown) ? '<details hidden></details>' : `<details ${(open.length ? open[i] : i < 3) ? 'open' : ''}><summary>${g}<button type="button" class="gi" data-gi="${i}" title="วิธีใช้: ${g}" aria-label="วิธีใช้: ${g}"><img src="engy/face.webp" alt="" width="24" height="24"></button></summary>` + a.filter(shown).map(([k, l, u, t]) => {
+    const tip = esc(GUIDE.F[k] || ''); if (t === 'decks') return `<div title="${tip}">${l}</div><div class="chips" id="decks"></div>`;
     const ku = kg() && UK[u] && Array.isArray(t) ? UK[u][0] : 1, sh = x => ku === 1 ? x : +(x * ku).toPrecision(6), v = Array.isArray(t) ? sh(cfg[k]) : cfg[k], inp = t === 'text' ? `<input id="f-${k}" value="${esc(v)}">` : t === 'bool' ? `<input type="checkbox" id="f-${k}" ${v ? 'checked' : ''}>`
       : Array.isArray(t) ? `<input type="number" id="f-${k}" value="${v}" min="${sh(t[0])}" max="${sh(t[1])}" step="${ku === 1 ? t[2] : 'any'}" inputmode="decimal">`
       : `<select id="f-${k}">${Object.entries(t).map(([a, b]) => `<option value="${a}" ${a == v ? 'selected' : ''}>${k === 'unit' ? b : uT(b)}</option>`).join('')}</select>`;
-    return `<label class="f" for="f-${k}"><span>${l}</span><span class="i">${inp}${u ? `<small>${uL(u)}</small>` : ''}</span></label>`;
+    return `<label class="f" for="f-${k}"><span title="${tip}">${l}</span><span class="i">${inp}${u ? `<small>${uL(u)}</small>` : ''}</span></label>`;
   }).join('') + '</details>').join('') + `<p class="note">ค่ากำลังข้อต่อ, SWL จุดยึด, ระยะพาดแผ่นพื้น และสัมประสิทธิ์ เป็นค่าตั้งต้นทั่วไป ต้องเทียบกับมาตรฐานฉบับที่ใช้จริงและข้อมูลผู้ผลิตก่อนใช้งาน</p>`;
   showDecks();
 }
@@ -656,7 +656,6 @@ function replaceJob(o, notes) { const was = JSON.stringify(cfg), old = ins; ui.l
 const undoJob = () => { step(hist, fut); if (swapped && swapped.was === JSON.stringify(cfg)) { if (swapped.now === JSON.stringify(ins)) { ins = swapped.old; saveIns(); pane(); } swapped = null; } };
 const svMenu = on => { $('sv-menu').hidden = !on; $('sv-more').setAttribute('aria-expanded', on); }; $('sv-more').onclick = () => svMenu($('sv-menu').hidden); addEventListener('pointerdown', e => { if (!$('sv').contains(e.target)) svMenu(false); });
 $('sv-menu').onclick = e => { const x = e.target.dataset.s; if (!x) return; svMenu(false); if (x === 'json') return saveJob(); if (!Rz) return toast('รอผลคำนวณก่อน แล้วลองบันทึกอีกครั้ง'); x === 'html' ? saveRep(false) : x === 'full' ? saveRep(true) : x === 'cad' ? saveCad() : saveDxf(); };
-$('helpb').onclick = () => $('help').showModal(); $('help-x').onclick = () => $('help').close();
 $('p-save').onclick = saveJob; $('p-load').onclick = () => $('file').click(); $('p-clear').onclick = () => $('ask').showModal(); $('ask-no').onclick = () => $('ask').close(); $('ask-save').onclick = saveJob;
 $('ask-ok').onclick = () => { $('ask').close(); replaceJob({ ...D0, name: '' }, cleanIns()); toast('ล้างข้อมูลแล้ว กดเลิกทำเพื่อเอากลับมา'); };
 $('file').onchange = async e => { const q = e.target, F = q.files[0]; if (!F) return; try { const o = JSON.parse(await F.text()); if (!o || typeof o !== 'object' || !('type' in o || 'lifts' in o)) throw 0; replaceJob(o, o.inspect && cleanIns(o.inspect)); toast('เปิดโครงการแล้ว'); } catch { toast('ไฟล์นี้ไม่ใช่โครงการนั่งร้าน (.json)'); } q.value = ''; };
@@ -700,9 +699,10 @@ NV = NAV({ $, toast, view: () => ui.v, g3: () => G3, render: render3, north: () 
 ED = EDIT({ $, f, tn, toast, JT, joints, posW, render3, cfg: () => cfg, M: () => M, G3: () => G3, map2: () => map2, view: () => ui.v, line: () => +ui.line[ui.v], build: c => EN.build(clean(c)), setCfg: n => setCfg(n, { keep: 1 }), enter: on => { sel = selJ = null; if (on && ui.defl) ui.defl = false; if (on && ui.v === 'site') ui.v = '3d'; lines(); draw(); selBox(); } });
 const CD = CAD({ $, f, tn, uq, JT, joints, layout, couplers, bend, unit, bom, kit, go, isWall, hs, planks, extras, M: () => M, cfg: () => cfg, R: () => Rz, typeName: c => ENUM.type[c.type] });
 const PL = PLAN({ $, f, esc, ENUM, unit, toast, uRes, uTxt, siteEdit, addUnits, activate, autoAll, clean, solo, cfg: () => cfg, view: v => { ui.v = v; lines(); draw(); if (v === '3d' && G3) { fit3(); render3(); } } });
+const GD = GUIDE({ $, esc, FIELDS, shown, view: () => ui.v, tab: () => ui.r, editing: () => ED.on() });
 const start = d => { let s = d?.cfg; if (!s) try { s = JSON.parse(localStorage.getItem('scaffold-bs')); } catch {} if (d?.ui) Object.assign(ui, d.ui); try { ins = cleanIns(d?.ins || JSON.parse(localStorage.getItem('scaffold-ins'))); } catch {} cfg = clean(s || D0); rebuild(); };
 window.claude?.hot?.snapshot(() => ({ cfg, ins, ui: { ...ui, log: null, wide: false } }));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 if (!M) start(); // host never answered synchronously: show the draft now
-window.__scaffold = { get G3() { return G3; }, layout, PL, ED, CD, posW, bend, siteEdit, addUnits, activate, autoAll, bomAll, setCfg, uRes,  segGap, cuts, get M() { return M; }, joints, bom, zoomJ, worstJ, jUse, get cfg() { return cfg; }, get R() { return Rz; }, PRESETS };
+window.__scaffold = { GD, get G3() { return G3; }, layout, PL, ED, CD, posW, bend, siteEdit, addUnits, activate, autoAll, bomAll, setCfg, uRes,  segGap, cuts, get M() { return M; }, joints, bom, zoomJ, worstJ, jUse, get cfg() { return cfg; }, get R() { return Rz; }, PRESETS };
 }
