@@ -300,12 +300,12 @@ function ENGINE() {
 
   const lat = [['W', 'z', 1, 'ลมทำงาน +Z'], ['W', 'z', -1, 'ลมทำงาน −Z'], ['W', 'x', 1, 'ลมทำงาน +X'], ['W', 'x', -1, 'ลมทำงาน −X'], ['N', 'z', 1, 'แรงสมมุติ Z'], ['N', 'x', 1, 'แรงสมมุติ X']];
   const combos = c => { // k = factor that turns the results back into service values
-    const g = c.std === 'dpt' ? 2 : 1.5, t = g.toFixed(1), C = c.type === 'shore' ? { C: g } : {}, cn = C.C ? ` + ${t}คอนกรีต` : '', W = [['z', 1], ['z', -1], ['x', 1], ['x', -1]], out = [];
+    const g = c.std === 'dpt' ? 2 : c._fs || 1.5, t = g.toFixed(1), C = c.type === 'shore' ? { C: g } : {}, cn = C.C ? ` + ${t}คอนกรีต` : '', W = [['z', 1], ['z', -1], ['x', 1], ['x', -1]], out = [];
     for (const [w, d, s, n] of lat) out.push({ g: 'S', k: g, name: `${t}G${cn} + ${t}Q + ${t} ${C.C && w === 'N' ? 'แรงราบ 5% ' + d.toUpperCase() : n}`, f: { G: g, ...C, Q: g, [w + d]: g * s }, d, s });
     if (c.type === 'gondola') for (const [d, s] of W) out.push({ g: 'S', k: g, name: `${t}G + ${t}Q รวมครึ่งซ้าย + ${t} ลมทำงาน ${s > 0 ? '+' : '−'}${d.toUpperCase()}`, f: { G: g, QL: g, ['W' + d]: g * s }, d, s });
     const mx = c.type === 'gondola' ? 'ลมขณะใช้งาน' : 'ลมสูงสุด';
     for (const [d, s] of W) out.push({ g: 'O', k: g, name: `${t}G${cn || ` + ${t}Qout`} + ${t} ${mx} ${s > 0 ? '+' : '−'}${d.toUpperCase()}`, f: { G: g, ...C, O: g, ['M' + d]: g * s }, d, s });
-    for (const [d, s] of W) out.push({ g: 'U', k: 1.5, name: `0.9G + 1.5 ${mx} ${s > 0 ? '+' : '−'}${d.toUpperCase()} (ยกตัว)`, f: { G: 0.9, ['M' + d]: 1.5 * s }, d, s });
+    for (const [d, s] of W) out.push({ g: 'U', k: c._fs || 1.5, name: `0.9G + 1.5 ${mx} ${s > 0 ? '+' : '−'}${d.toUpperCase()} (ยกตัว)`, f: { G: 0.9, ['M' + d]: (c._fs || 1.5) * s }, d, s });
     return out;
   };
 
@@ -433,7 +433,7 @@ function ENGINE() {
   const NS = 9;
 
   function analyze(cfg) {
-    const M0 = build(cfg), M = M0.curve ? { ...M0, nodes: M0.nodes.map(p => ({ ...p, x: p.wx, z: p.wz })) } : M0, { c, nodes, members, sec, ties } = M, LC = loads(M), dpt = c.std === 'dpt', GF = dpt ? 2 : 1.5, sfR = c.type === 'gondola' ? Math.max(10, c.sfRope) : c.sfRope; // suspended platforms that lift people: rope SF >= 10 by law (machinery regulation 2564 cl. 54(2))
+    const M0 = build(cfg), M = M0.curve ? { ...M0, nodes: M0.nodes.map(p => ({ ...p, x: p.wx, z: p.wz })) } : M0, { c, nodes, members, sec, ties } = M, LC = loads(M), dpt = c.std === 'dpt', GF = dpt ? 2 : c._fs || 1.5, sfR = c.type === 'gondola' ? Math.max(10, c.sfRope) : c.sfRope; // suspended platforms that lift people: rope SF >= 10 by law (machinery regulation 2564 cl. 54(2))
     const fixed = new Set(), sup = [];
     const low = [];
     nodes.forEach((p, n) => { if (M.wire && p.sup) { for (let d = 0; d < 6; d++) fixed.add(n * 6 + d); sup.push(n); } else if (p.sup) { [0, 1, 2, 4].forEach(d => fixed.add(n * 6 + d)); sup.push(n); } else if (p.low) { [0, 2, 4].forEach(d => fixed.add(n * 6 + d)); low.push(n); } });
@@ -603,11 +603,30 @@ function ENGINE() {
     if (M.plats.length) { const ids = new Set(members.map(m => m.id)), miss = new Set(); for (const { j, e } of M.plats) for (const id of [`T${e.i}.${j}.${e.k}`, `T${e.i + 1}.${j}.${e.k}`, `L${e.i}.${j}.${e.k}`, `L${e.i}.${j}.${e.k + 1}`]) if (M.removed.some(m => m.id === id) && !ids.has(id)) miss.add(id);
       if (miss.size) put('deck', 'คานรองรับพื้นถูกถอด', 9.99, `พื้นขาดคานรับ ${miss.size} ตัว: ${[...miss].slice(0, 6).join(', ')}${miss.size > 6 ? ' …' : ''} น้ำหนักส่วนนั้นไม่ได้ลงโครงในแบบจำลอง ผลรายการอื่นจึงต่ำกว่าจริง ให้ใส่คานคืนหรือเลิกปูพื้นชั้นนั้น`, { ref: 'เกณฑ์โปรแกรม', key: 'bear', keep: true }); }
     if (dpt) rulesDPT(M, put, { checks, env, bm, GF, NplRd, MRd, f2 });
+    const worst = () => { let s = { u: 0, id: '' }, j = { u: 0, n: '' }; members.forEach((m, i) => { if (m.type !== 'wire' && env[i].u > s.u) s = { u: env[i].u, id: m.id }; }); if (Ec.id && Ec.u > s.u) s = { u: Ec.u, id: Ec.id }; const lo = checks.find(x => x.key === 'local'); if (lo && lo.u > s.u) s = { u: lo.u, id: 'คานรับพื้น' };
+      for (const [n, o] of [['ข้อต่อฉากหรือหัวต่อคาน', J.ra], ['ข้อต่อค้ำยัน', J.sw], ...Object.values(spl).map(q => ['รอยต่อท่อ', q])]) if (o.u > j.u) j = { u: o.u, n }; return { s, j, fail: swayFail }; };
+    if (c._fs) return { twice: worst() }; // second pass for the law check: real analysis at twice the working load, characteristic resistances
+    if (!cfg._nolaw) { const tw = dpt ? worst() : analyze({ ...cfg, gM: 1, _fs: 2 }).twice; base.law = lawRows(M, { checks, tw, dpt, k }); }
     const ok = checks.every(x => x.u <= 1.0005 || x.warn);
     let sway = 0; runs.forEach(r => { if (r.cb.g !== 'U') for (let n = 0; n < nodes.length; n++) sway = Math.max(sway, Math.hypot(r.u[n * 3], r.u[n * 3 + 2]) / GF); });
     return { ...base, GF, ok, jt, spl, RsT: c.RsT / gM, RsM: c.RsM / gM, RaD, SwD, _F: cfg._debug && { F, K0, N: crit }, checks, env, alpha, lcr, sway, qpTop: qp(c, M.H), sec, res: { NplRd, MRd, VRd }, sup, low, bMax, bMin, combos: runs.map(r => ({ name: r.cb.name, g: r.cb.g, f: r.cb.f, d: r.cb.d, k: r.cb.k, ehf: r.ehf, so: r.so, u: r.u, st: r.st, base: r.base, tie: r.tie, low: r.low })), sumG: -LC.G.tot[1] };
   }
   const pack = M => { const { N, cell, ...o } = M; return o; };
+
+  /* ---------- Department of Labour Protection announcement 2564 cl. 20 (falsework: ministerial regulation 2564 cl. 13): both standards ---------- */
+  function lawRows(M, { checks, tw, dpt, k }) {
+    const { c } = M, sh = c.type === 'shore', cl = (a, b) => sh ? `กฎกระทรวงนั่งร้านและค้ำยัน 2564 ข้อ 13${b}` : `ประกาศกรมสวัสดิการฯ 2564 ข้อ 20${a}`, out = [], f2 = v => v.toFixed(2);
+    const ksc = c.fy * 1000 / 98.0665, use = (key, name, ref, u, txt) => out.push({ key, name, ref, u, need: 2, ok: u <= 1.0005, txt });
+    out.push({ key: 'fy', name: 'จุดครากของเหล็ก', ref: cl('(2)', '(3)'), ok: ksc >= 2400, val: `${Math.floor(ksc).toLocaleString('en')} ksc`, txt: `fy ${c.fy} MPa = ${Math.floor(ksc).toLocaleString('en')} กก./ตร.ซม. ต้องไม่น้อยกว่า 2,400` });
+    const { s, j, fail } = tw || { s: {}, j: {}, fail: true };
+    use('steel', 'ค่าความปลอดภัยของท่อเหล็ก', cl('(2), (5)', '(1), (3)'), fail ? 9.99 : s.u, fail ? 'โครงเสียเสถียรภาพก่อนถึง 2 เท่าของแรงใช้งาน' : `วิเคราะห์ที่ 2 เท่าของแรงใช้งาน ใช้กำลังมากสุดที่ ${s.id}`);
+    if ((j.n || fail) && c.type !== 'gondola') use('joint', 'ค่าความปลอดภัยของข้อต่อ', cl('(5)', '(1), (4)'), fail ? 9.99 : j.u, fail ? 'โครงเสียเสถียรภาพก่อนถึง 2 เท่าของแรงใช้งาน' : `วิเคราะห์ที่ 2 เท่าของแรงใช้งาน ใช้กำลังมากสุดที่${j.n}${dpt && c.joint === 'tf' ? ' โดยถือว่าค่าที่ยอมให้ที่กรอกรวมค่าความปลอดภัย 2 แล้ว' : ''}`);
+    const b = checks.filter(x => ['base', 'hang', 'anch', 'hoist'].includes(x.key)).sort((a, q) => q.u - a.u)[0];
+    if (b) use('base', M.air ? 'จุดแขวนหรือจุดยึดที่รองรับ' : 'ฐานที่รองรับ', cl('(4)', '(5)'), b.u, 'โดยถือว่าค่าที่ยอมให้ที่กรอกรวมค่าความปลอดภัย 2 แล้ว ต้องมีเอกสารยืนยัน');
+    if (c.plankT && M.decks.length && !sh) { const L = Math.max(...M.cells.map(e => e.span === 'x' ? e.dx : e.dz)) / (c.nInt + 1), Z = 0.225 * (c.plankT / 1000) ** 2 / 6, m1 = Math.max(k.q * 0.225 * L * L / 8, k.P * L / 4) + c.gDeck * 0.225 * L * L / 8, sg = m1 / Z / 98.0665, need = Math.max(300, Math.ceil(4 * sg));
+      out.push({ key: 'wood', name: 'ค่าความปลอดภัยของแผ่นพื้นไม้', ref: cl('(1), (6)', ''), need: 4, fs: 500 / sg, ok: sg <= 125, txt: `ไม้หนา ${c.plankT} mm พาด ${f2(L)} m หน่วยแรงดัด ${sg.toFixed(0)} กก./ตร.ซม. คิดจากไม้ที่มีหน่วยแรงดัดประลัย 500 ต้องมีเอกสารยืนยันว่าไม้ที่ใช้ได้ไม่น้อยกว่า ${need} กก./ตร.ซม.` }); }
+    return out;
+  }
 
   /* ---------- มยผ. 1571-62: dimensional rules, references ---------- */
   const DREF = { standard: '4.3 · AISC 360-10 E3, F8', ledger: '4.3 · AISC 360-10 F8', transom: '4.3 · AISC 360-10 F8', brace: '4.3 · AISC 360-10 E3', plan: '4.3 · AISC 360-10 E3', ra: '4.3, ตาราง ค5', sw: '4.3, ตาราง ค5', tie: '4.6.1.1(2), 4.7', base: '4.5', up: '4.3(4), 4.6', ot: '4.3(4)', sway: '4.6, 4.10', defl: '4.9', span: 'ตารางที่ 2', plank: '4.2, 4.3(3)', local: '4.3, 4.4', guard: '4.12', post: '4.12', hang: '4.3(2)', slack: '4.3(2), 4.6', anch: '3.3, 4.3(2)', fcap: '4.3, ตาราง ค1', pin: '3.1.2(5)' };
@@ -685,7 +704,7 @@ function ENGINE() {
     const bal = r => { const need = Math.max(0, ...r.bMin.map(v => -v)), o = r.checks.find(x => x.key === 'ot'); let b = Math.ceil(need * 1.05 * 2) / 2; if (o && o.u > 1) b = Math.max(b, c.ballast + 1); if (b <= c.ballast || b > 25) return false; c.ballast = b; return `น้ำหนักถ่วง/สมอฐาน ${b} kN ต่อขา`; };
     const sole = () => { if (c.soleA >= 0.5) return false; c.soleA = +(c.soleA + 0.05).toFixed(2); return `ขยายแผ่นรองพื้นเป็น ${c.soleA} m²`; };
     for (let it = 0; it < 40; it++) {
-      r = analyze(c); if (r.ok && !r.checks.some(x => x.warn && x.u > 1.0005)) break;
+      r = analyze({ ...c, _nolaw: true }); if (r.ok && !r.checks.some(x => x.warn && x.u > 1.0005)) break;
       let done;
       if (r.unstable) done = tieX() || brace() || tie();
       else {
