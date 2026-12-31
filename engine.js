@@ -412,11 +412,11 @@ function ENGINE() {
     return { el, eq, map, vn, P, assemble, geoMul };
   }
 
-  function buckling(F, V, N) { // smallest positive load factor of K + a*Kg = 0, subspace iteration
+  function buckling(F, V, N, W = {}) { // smallest positive load factor of K + a*Kg = 0, subspace iteration. W.X: shapes to start from, W.v: shape found
     const n = F.P.n, m = Math.min(6, n); let X = [], seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5;
-    for (let j = 0; j < m; j++) X.push(Float64Array.from({ length: n }, rnd));
-    let last = 0;
-    for (let it = 0; it < 40; it++) {
+    for (let j = 0; j < m; j++) X.push(W.X && j < m - 2 ? W.X[j].map(v => v + rnd() * 1e-3) : Float64Array.from({ length: n }, rnd));
+    let last = 0; W.done = false;
+    for (let it = 0; it < (W.its || 40); it++) {
       const B = X.map(x => F.geoMul(N, x)), Y = B.map(b => solve(F.P, V, b.slice()));
       const dot = (a, b) => { let s = 0; for (let i = 0; i < n; i++) s += a[i] * b[i]; return s; };
       const A = Y.map((y, i) => B.map(b => dot(y, b))), C = Y.map(y => F.geoMul(N, y)), G = Y.map(y => C.map(c => dot(y, c)));
@@ -427,11 +427,23 @@ function ENGINE() {
       for (let sw = 0; sw < 30; sw++) { let off = 0; for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) { off += H[p][q] ** 2; if (Math.abs(H[p][q]) < 1e-300) continue; const th = (H[q][q] - H[p][p]) / (2 * H[p][q]), t = (th < 0 ? -1 : 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c; for (let k = 0; k < m; k++) { const a = H[k][p], b = H[k][q]; H[k][p] = c * a - s * b; H[k][q] = s * a + c * b; } for (let k = 0; k < m; k++) { const a = H[p][k], b = H[q][k]; H[p][k] = c * a - s * b; H[q][k] = s * a + c * b; const u = U[k][p], v = U[k][q]; U[k][p] = c * u - s * v; U[k][q] = s * u + c * v; } } if (off < 1e-24) break; }
       const mu = Math.max(...H.map((r, i) => r[i]));
       X = U.map((_, j) => { const o = new Float64Array(n); for (let a = 0; a < m; a++) { let w = 0; for (let b = 0; b < m; b++) w += Li[b][a] * U[b][j]; const y = Y[a]; for (let i = 0; i < n; i++) o[i] += w * y[i]; } let mx = 0; for (const v of o) mx = Math.max(mx, Math.abs(v)); if (mx) for (let i = 0; i < n; i++) o[i] /= mx; return o; });
-      if (it > 3 && Math.abs(mu - last) < 1e-5 * Math.abs(mu)) return mu > 0 ? 1 / mu : Infinity;
+      W.X = X; W.v = X[H.findIndex((r, i) => r[i] === mu)];
+      if (it > 3 && Math.abs(mu - last) < 1e-5 * Math.abs(mu)) { W.done = mu > 0; return mu > 0 ? 1 / mu : Infinity; }
       last = mu;
     }
     return last > 0 ? 1 / last : Infinity;
   }
+  /* The iteration above finds the largest |1/a|. In a frame with much tension (hanging, bracket) those are negative and hide the
+     factor that is looked for. Then count the negative pivots of K + s*Kg (Sturm) to get s just below it, and iterate from there. */
+  function critical(F, V, N, W = {}, tension) { // W.near: factor of a similar load case
+    if (!tension) { const a = buckling(F, V, N, W); if (W.done) return a; }
+    const at = s => { const v = F.assemble(N.map(q => q * s)), r = factor(F.P, v); return r.neg || r.bad >= 0 ? null : v; };
+    const from = (s, v, its) => { const w = { X: W.X, its }, a = s + buckling(F, v, N, w); if (w.done) { W.X = w.X; W.v = w.v; W.done = true; return a; } return null; };
+    let lo = 0, hi = 0, vl = null, s = Math.min(1000, W.near ? W.near * 0.85 : 30);
+    const first = W.near && at(s); if (first) { const a = from(s, first, 8); if (a) return a; lo = s; vl = first; } else if (W.near) hi = s;
+    while (!vl || !hi) { s = !hi ? lo ? Math.min(1000, lo * 3) : s : hi / 3; if (s < 1e-3) return hi; const v = at(s); if (v) { lo = s; vl = v; if (s >= 1000) { W.v = null; return Infinity; } } else hi = s; }
+    for (let q = 0; q < 14; q++) { if (hi / lo < 1.8) { const a = from(lo, vl, 10 + q * 2); if (a) return a; } s = Math.sqrt(lo * hi); const v = at(s); if (v) { lo = s; vl = v; } else hi = s; }
+    return lo; }
   const NS = 9;
 
   function analyze(cfg) {
@@ -461,8 +473,8 @@ function ENGINE() {
       const put = (e, v) => { if (e >= 0) rhs[e] += v; };
       eqv.forEach((f, i) => { if (!f) return; const R = F.el[i].R, m = members[i]; for (let b = 0; b < 4; b++) { const n = b < 2 ? m.a : m.b, r = b % 2 * 3; for (let d = 0; d < 3; d++) { const v = f[b * 3] * R[0][d] + f[b * 3 + 1] * R[1][d] + f[b * 3 + 2] * R[2][d]; put(F.map[i][b * 3 + d], v); if (!r && d === 1) vert[n] -= v; } } });
       const D = cb.d === 'x' ? 0 : 2; // sway imperfection as equivalent horizontal forces
-      let ehf = 0; for (let n = 0; n < nodes.length; n++) { const h = cb.s * c.phi * Math.max(0, vert[n] - nl[n * 3 + 1]); nl[n * 3 + D] += h; ehf += h; for (let d = 0; d < 3; d++) put(F.eq[n * 6 + d], nl[n * 3 + d]); }
-      return { cb, fe, eqv, nl, rhs, ehf };
+      let ehf = 0; const eh = new Float64Array(nodes.length); for (let n = 0; n < nodes.length; n++) { const h = eh[n] = cb.s * c.phi * Math.max(0, vert[n] - nl[n * 3 + 1]); nl[n * 3 + D] += h; ehf += h; for (let d = 0; d < 3; d++) put(F.eq[n * 6 + d], nl[n * 3 + d]); }
+      return { cb, fe, eqv, nl, rhs, ehf, eh };
     });
     const ends = (r, x, N) => { // local end forces (12) per member, tension-positive N returned
       const q = [], ax = new Float64Array(members.length);
@@ -470,8 +482,14 @@ function ENGINE() {
       return { q, ax };
     };
     for (const r of runs) { r.x = solve(F.P, K0, r.rhs.slice()); const e = ends(r, r.x); r.q = e.q; r.ax = r.ax0 = e.ax; r.maxC = Math.max(...members.map((m, i) => m.type === 'standard' ? -r.ax[i] : 0)); }
-    const alpha = {}, crit = {};
-    for (const g of ['S', 'O']) { const r = runs.filter(r => r.cb.g === g).sort((a, b) => b.maxC - a.maxC)[0]; crit[g] = r; alpha[g] = buckling(F, K0, r.ax); }
+    if (cfg._model) return { E, G: Gs, c, nodes, members, sec, fixed, LC, runs, eq: F.eq, end: m => m.type === 'wire' ? 0 : m.type === 'standard' || weld(m) ? Infinity : tf && hor(m) ? 'line' : hor(m) ? c.kj : 0 }; // for export.js, first-order results
+    const alpha = {}, crit = {}, lim = dpt ? 1.125 : 1.5, warm = {}, pull = M.air || c.type === 'bracket';
+    for (const g of ['S', 'O']) { const r = runs.filter(r => r.cb.g === g).sort((a, b) => b.maxC - a.maxC)[0]; crit[g] = r; alpha[g] = r.bk = critical(F, K0, r.ax, warm[g] = {}, pull); r.mode = warm[g].v; warm[g].a = r.bk; }
+    // the case with the most compression need not be the first to buckle: all cases, but in a design loop only near the limit
+    const some = () => runs.filter(r => r.cb.g !== 'U' && r.bk != null), least = () => some().reduce((a, r) => r.bk < a.bk ? r : a);
+    if (!c._fs && (!cfg._nolaw || least().bk >= lim && least().bk < lim * 1.2)) for (const r of runs) if (r.cb.g !== 'U' && r.bk == null) { const q = warm[r.cb.g], W = { X: q.X, near: isFinite(q.a) ? q.a : 0 }; r.bk = critical(F, K0, r.ax, W, pull); r.mode = W.v; Object.assign(q, { X: W.X, a: r.bk }); }
+    const bLow = least(), buck = { min: bLow.bk, combo: runs.indexOf(bLow), need: lim * GF, fs: bLow.bk * GF, all: runs.map(r => r.cb.g === 'U' ? null : r.bk ?? null) };
+    if (isFinite(bLow.bk) && bLow.mode) { let mx = 0, sx = 0, sy = 0, sz = 0; nodes.forEach((p, n) => { const q = [0, 1, 2].map(d => { const e = F.eq[n * 6 + d]; return e < 0 ? 0 : bLow.mode[e]; }), h = Math.hypot(...q); sx += q[0] ** 2; sy += q[1] ** 2; sz += q[2] ** 2; if (h > mx) { mx = h; buck.at = { i: p.i, k: p.k, y: p.y }; } }); buck.dir = sy > sx + sz ? 'y' : sx > 4 * sz ? 'x' : sz > 4 * sx ? 'z' : 'xz'; }
     let swayFail = false;
     for (const r of runs) if (r.cb.g !== 'U') { // second order: geometric stiffness from first-order axial forces
       const V = F.assemble(r.ax), s = factor(F.P, V);
@@ -578,7 +596,7 @@ function ENGINE() {
       put('base', 'การพลิกคว่ำ (overturning)', 1.5 / worst.fs, `ทิศ ${worst.d.toUpperCase()}: Mต้าน ${f2(worst.Ms)} / Mพลิก ${f2(worst.Mo)} kNm = ${f2(worst.fs)} ≥ 1.5`, { ref: 'BS 5975', key: 'ot' });
     }
     if (swayFail) put('global', 'เสถียรภาพรวม (second-order)', 9.99, 'โครงสร้างสูญเสียเสถียรภาพก่อนถึงแรงออกแบบ', { key: 'sway', ref: 'BS EN 1993-1-1 5.2' });
-    const aMin = Math.min(alpha.S, alpha.O); put('global', 'ตัวคูณแรงวิกฤต αcr', isFinite(aMin) ? (dpt ? 1.125 : 1.5) / aMin : 0, `αcr = ${isFinite(aMin) ? f2(aMin) : '> 1000'} (ใช้งาน ${f2(Math.min(999, alpha.S))}, ลมสูงสุด ${f2(Math.min(999, alpha.O))}) เกณฑ์โปรแกรม ≥ ${dpt ? '1.125 บนแรงที่คูณ 2.0' : '1.5'}`, { key: 'sway', ref: 'BS EN 1993-1-1 5.2.1' });
+    const aMin = buck.min, aOf = g => Math.min(999, ...some().filter(r => r.cb.g === g).map(r => r.bk)); put('global', 'ตัวคูณแรงวิกฤต αcr', isFinite(aMin) ? lim / aMin : 0, `αcr = ${isFinite(aMin) ? f2(aMin) : '> 1000'} (ใช้งาน ${f2(aOf('S'))}, ลมสูงสุด ${f2(aOf('O'))})${isFinite(aMin) ? ` หรือ F.S. ${f2(buck.fs)} เท่าของแรงใช้งาน` : ''} เกณฑ์โปรแกรม ≥ ${dpt ? '1.125 บนแรงที่คูณ 2.0' : '1.5'}`, { key: 'sway', combo: buck.combo, ref: 'BS EN 1993-1-1 5.2.1' });
     if (defl.id) put('sls', 'การแอ่นตัวคานรับพื้น', defl.u, `δ = ${(defl.d * 1000).toFixed(1)} mm ≤ L/${dLim} = ${(defl.L * 1000 / dLim).toFixed(1)} mm`, { id: defl.id, combo: defl.combo, ref: 'BS EN 12811-1 6.3', key: 'defl' });
     // local platform checks
     const k = live(c);
@@ -611,7 +629,7 @@ function ENGINE() {
     if (!cfg._nolaw) { const tw = dpt ? worst() : analyze({ ...cfg, gM: 1, _fs: 2 }).twice; base.law = lawRows(M, { checks, tw, dpt, k }); }
     const ok = checks.every(x => x.u <= 1.0005 || x.warn);
     let sway = 0; runs.forEach(r => { if (r.cb.g !== 'U') for (let n = 0; n < nodes.length; n++) sway = Math.max(sway, Math.hypot(r.u[n * 3], r.u[n * 3 + 2]) / GF); });
-    return { ...base, GF, ok, jt, spl, RsT: c.RsT / gM, RsM: c.RsM / gM, RaD, SwD, _F: cfg._debug && { F, K0, N: crit }, checks, env, alpha, lcr, sway, qpTop: qp(c, M.H), sec, res: { NplRd, MRd, VRd }, sup, low, bMax, bMin, combos: runs.map(r => ({ name: r.cb.name, g: r.cb.g, f: r.cb.f, d: r.cb.d, k: r.cb.k, ehf: r.ehf, so: r.so, u: r.u, st: r.st, base: r.base, tie: r.tie, low: r.low })), sumG: -LC.G.tot[1] };
+    return { ...base, GF, ok, jt, spl, RsT: c.RsT / gM, RsM: c.RsM / gM, RaD, SwD, _F: cfg._debug && { F, K0, N: crit, R: runs }, checks, env, alpha, buck, lcr, sway, qpTop: qp(c, M.H), sec, res: { NplRd, MRd, VRd }, sup, low, bMax, bMin, combos: runs.map(r => ({ name: r.cb.name, g: r.cb.g, f: r.cb.f, d: r.cb.d, k: r.cb.k, ehf: r.ehf, so: r.so, u: r.u, st: r.st, base: r.base, tie: r.tie, low: r.low })), sumG: -LC.G.tot[1] };
   }
   const pack = M => { const { N, cell, ...o } = M; return o; };
 

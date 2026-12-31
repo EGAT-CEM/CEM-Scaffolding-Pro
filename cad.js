@@ -30,7 +30,7 @@ const CAD = A => {
     if (c.type === 'shore') { const w = M.xs[M.nx], d = M.zs[M.nz], y = M.H + c.uExt; box(w / 2, y + 0.05, d / 2, w + 0.4, 0.1, d + 0.4, 'BOARD', { top: 1 }); box(w / 2, y + 0.1 + c.slab / 2, d / 2, w + 0.4, c.slab, d + 0.4, 'BUILDING', { top: 1 }); }
     if (c.type === 'hang') { const y = M.ys[c.lifts + 1], w = M.xs[M.nx], d = M.zs[M.nz]; box(w / 2, y + 0.2, d / 2, w + 0.5, 0.3, d + 0.5, 'BUILDING', { top: 1 }); }
     if (go) { const w = c.width / 2, yr = c.roofH - 1, b = c.obH / 1000; for (const i of M.stn) { const x = M.xs[i], y = M.ys[3]; box(x, c.roofH + b / 2, w - (c.obA + c.obB) / 2 + 0.1, b, b, c.obA + c.obB + 0.3, 'RIG'); for (const z of [w - c.obA, w - c.obA - c.obB]) for (const s of [-0.25, 0.25]) box(x + s, yr + 0.5, z, 0.08, 1, 0.08, 'RIG'); box(x, yr + 0.26, w - c.obA - c.obB, 0.42, 0.52, 0.5, 'RIG'); box(x, y - 0.25, w, 0.28, 0.42, 0.24, 'RIG'); } }
-    const J = new Map(A.joints().map(j => [j.key, j])), C = A.couplers(null, THREE, false, {}, flat); for (const n in C.raw) for (const [mt, , key] of C.raw[n]) { const j = J.get(key), q = j && j.m != null ? M.members[j.m] : null; o.push(...partOf(n, mt.elements, { done: 1, j, m2: q })); }
+    const J = new Map(A.joints().map(j => [j.key, j])), C = A.couplers(null, THREE, false, {}, flat); for (const n in C.raw) for (const [mt, , key] of C.raw[n]) { const j = J.get(key), q = j && j.m != null ? M.members[j.m] : null; const P = partOf(n, mt.elements, { done: 1, j, m2: q }); P[0].cn = n; P[0].ce = mt.elements; o.push(...P); }
     for (const [a, b] of C.foot) tube(a, b, R, 'TRANSOM', { put: 1, t: wt(M.sec) });
     // pieces of one straight tube are drawn as one
     const same = new Map(), out = [], kk = (p, d, l) => l + p.map(v => Math.round(v * 1e4)).join() + d.map(v => Math.round(v * 1e3) || 0).join();
@@ -139,5 +139,5 @@ const CAD = A => {
     const R0 = A.R(), S0 = M.sec, notes = [`โครงการ: ${c.name || '-'}`, `ชนิด: ${A.typeName(c)}`, `มาตรฐาน: ${c.std === 'dpt' ? 'มยผ. 1571-62' : 'BS EN 12811-1 / BS EN 1993-1-1 / BS 5975'}`, `ท่อหลัก Ø${f(S0.D * mm, 1)}×${f(wt(S0) * mm, 1)} mm fy ${c.fy} MPa`, `ผลตรวจในโปรแกรม: ${!R0 ? 'ยังไม่ได้คำนวณ' : R0.unstable ? 'โครงสร้างไม่เสถียร' : R0.ok ? 'ผ่านทุกรายการ' : 'ไม่ผ่านบางรายการ ห้ามใช้ก่อสร้าง'}`, 'หน่วยเป็นมิลลิเมตร เขียนขนาดจริง 1:1 ค่าระดับเป็นเมตร', `ตัวอักษรและเส้นบอกระยะตั้งไว้สำหรับพิมพ์ 1:${sc}`, 'ระยะบอกถึงแนวกริดของเสา ท่อคานและค้ำยันวางเยื้องจากกริดตามจริง', 'รูปทรงข้อต่อเป็นแบบทั่วไป ให้ตรวจกับยี่ห้อที่ใช้', ...(lv.some(l => l.length > 1) ? ['ชั้นที่ใช้แปลนร่วมกัน ตำแหน่งข้อต่อตรงของคานสลับกันตามรูปด้าน'] : []), ...(M.curve ? [`รูปด้านคลี่ตามแนวโค้ง รัศมีแถวชิดผนัง ${f(Math.abs(M.curve))} m แปลนเขียนตามโค้งจริง`] : []), 'แบบนี้ต้องให้วิศวกรตรวจและลงนามก่อนใช้งาน'];
     W.text('TITLE', [tx, ty + 2 * sc], 4 * sc, 'หมายเหตุ (NOTES)'); notes.forEach((s, i) => W.text('TEXT', [tx, ty - (5 + i * 6) * sc], 3 * sc, `${i + 1}. ${s}`)); grow(tx + cw[3] + 2 * D, ty - (8 + notes.length * 6) * sc);
     return { data: thai(W.file(sc, 1 / kd, all)), views: V.map(v => [v.nm, v.g.length]), sc }; }
-  return { drawings };
+  return { drawings, solids, PART, corners };
 };
